@@ -520,6 +520,7 @@ def add_custom_food(
     saturated_fat_g: float = 0,
     serving_name: str = "1 serving",
     serving_grams: float = 100.0,
+    extra_nutrients: dict[str, float] | None = None,
 ) -> str:
     """Create a custom food in Cronometer with specified nutrition.
 
@@ -538,6 +539,18 @@ def add_custom_food(
         saturated_fat_g: Saturated fat per serving (g, default 0).
         serving_name: Name for the serving size (default "1 serving").
         serving_grams: Weight of one serving in grams (default 100).
+        extra_nutrients: Optional minerals/vitamins/amino acids not covered
+            above, as {name: amount} per full serving. Valid names and units:
+            calcium (mg), iron (mg), magnesium (mg), phosphorus (mg),
+            potassium (mg), zinc (mg), copper (mg), manganese (mg),
+            selenium (ug), chromium (ug), molybdenum (ug), vitamin_a (ug),
+            vitamin_e (mg), vitamin_d (IU), vitamin_c (mg), b1_thiamine (mg),
+            b2_riboflavin (mg), b3_niacin (mg), b5_pantothenic_acid (mg),
+            b6_pyridoxine (mg), folate (ug), b12_cobalamin (ug), choline (mg),
+            vitamin_k (ug), biotin (ug), tryptophan (g), threonine (g),
+            isoleucine (g), leucine (g), lysine (g), methionine (g),
+            cystine (g), phenylalanine (g), tyrosine (g), valine (g),
+            histidine (g), water (g), caffeine (mg).
     """
     try:
         client = _get_client()
@@ -553,6 +566,7 @@ def add_custom_food(
             saturated_fat_g=saturated_fat_g,
             serving_name=serving_name,
             serving_grams=serving_grams,
+            extra_nutrients=extra_nutrients,
         )
 
         # Fetch back to get the server-assigned measure_id

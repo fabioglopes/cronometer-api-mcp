@@ -56,6 +56,55 @@ NUTRIENT_IDS = {
     "omega_6": 10002,
 }
 
+# Extra nutrients addressable via create_custom_food's extra_nutrients param.
+# IDs confirmed against a live account's nutrient catalog (get_nutrients),
+# not guessed -- unlisted nutrients should be verified the same way before
+# being added here. Each value is (nutrient_id, expected unit).
+EXTRA_NUTRIENT_IDS = {
+    # Minerals
+    "calcium": (301, "mg"),
+    "iron": (303, "mg"),
+    "magnesium": (304, "mg"),
+    "phosphorus": (305, "mg"),
+    "potassium": (306, "mg"),
+    "zinc": (309, "mg"),
+    "copper": (312, "mg"),
+    "manganese": (315, "mg"),
+    "selenium": (317, "ug"),
+    "chromium": (10003, "ug"),
+    "molybdenum": (10008, "ug"),
+    # Vitamins
+    "vitamin_a": (320, "ug"),
+    "vitamin_e": (323, "mg"),
+    "vitamin_d": (324, "IU"),
+    "vitamin_c": (401, "mg"),
+    "b1_thiamine": (404, "mg"),
+    "b2_riboflavin": (405, "mg"),
+    "b3_niacin": (406, "mg"),
+    "b5_pantothenic_acid": (410, "mg"),
+    "b6_pyridoxine": (415, "mg"),
+    "folate": (417, "ug"),
+    "b12_cobalamin": (418, "ug"),
+    "choline": (421, "mg"),
+    "vitamin_k": (430, "ug"),
+    "biotin": (10004, "ug"),
+    # Amino acids (g)
+    "tryptophan": (501, "g"),
+    "threonine": (502, "g"),
+    "isoleucine": (503, "g"),
+    "leucine": (504, "g"),
+    "lysine": (505, "g"),
+    "methionine": (506, "g"),
+    "cystine": (507, "g"),
+    "phenylalanine": (508, "g"),
+    "tyrosine": (509, "g"),
+    "valine": (510, "g"),
+    "histidine": (512, "g"),
+    # Other
+    "water": (255, "g"),
+    "caffeine": (262, "mg"),
+}
+
 # Macro fields surfaced as a flat convenience block in the daily summary,
 # mapped to their nutrient IDs. These are the values most relevant when
 # summarizing a day at a glance.
@@ -390,12 +439,18 @@ class CronometerClient:
         saturated_fat_g: float = 0,
         serving_name: str = "1 serving",
         serving_grams: float = 100.0,
+        extra_nutrients: dict[str, float] | None = None,
     ) -> dict:
         """Create a custom food in Cronometer.
 
         Nutrient amounts are per the full serving (serving_grams).
         They are normalized to per-100g internally, since Cronometer stores
         all nutrient data on a per-100g basis.
+
+        extra_nutrients: optional {name: amount} for minerals, vitamins, or
+        amino acids not covered by the named params above. Keys must be from
+        EXTRA_NUTRIENT_IDS (e.g. "magnesium", "vitamin_d", "potassium");
+        amounts are in that nutrient's listed unit, per full serving.
 
         Returns {"food_id": int, "measure_id": int | None}.
         """
@@ -423,6 +478,15 @@ class CronometerClient:
             {"id": -221, "amount": 0},  # alcohol
             {"id": NUTRIENT_IDS["net_carbs"], "amount": round(net_carbs * scale, 2)},
         ]
+
+        for nutrient_name, amount in (extra_nutrients or {}).items():
+            if nutrient_name not in EXTRA_NUTRIENT_IDS:
+                raise CronometerError(
+                    f"Unknown extra_nutrients key {nutrient_name!r}. "
+                    f"Valid keys: {sorted(EXTRA_NUTRIENT_IDS)}"
+                )
+            nutrient_id, _unit = EXTRA_NUTRIENT_IDS[nutrient_name]
+            nutrients.append({"id": nutrient_id, "amount": round(amount * scale, 2)})
 
         payload = {
             "data": {
