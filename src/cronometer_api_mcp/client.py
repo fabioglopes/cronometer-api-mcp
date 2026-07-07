@@ -9,6 +9,7 @@ Frida-based traffic capture that established the auth flow and initial
 endpoints.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -21,14 +22,25 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://mobile.cronometer.com"
 
-# Cache the auth token across processes to avoid /api/v2/login rate limits.
-# Cronometer throttles repeated logins per account; reusing a sessionKey lets
-# short-lived CLI invocations behave like a long-running app.
-_DEFAULT_SESSION_PATH = (
-    Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache")
-    / "cronometer-mcp"
-    / "session.json"
-)
+
+def _default_session_path() -> Path:
+    """Cache the auth token across processes to avoid /api/v2/login rate limits.
+
+    Cronometer throttles repeated logins per account; reusing a sessionKey lets
+    short-lived CLI invocations behave like a long-running app.
+
+    The filename is keyed off CRONOMETER_USERNAME so multiple accounts running
+    on the same machine (e.g. separate systemd services sharing $HOME) never
+    collide on one cache file, even without an XDG_CACHE_HOME override per
+    service.
+    """
+    base = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "cronometer-mcp"
+    username = os.getenv("CRONOMETER_USERNAME", "")
+    if not username:
+        return base / "session.json"
+    digest = hashlib.sha256(username.encode()).hexdigest()[:16]
+    return base / f"session-{digest}.json"
+
 
 # Auth block sent with every request (mimics the Android app)
 _APP_AUTH_TEMPLATE = {
@@ -133,7 +145,7 @@ class CronometerClient:
     def __init__(self, *, session_path: Path | None = None) -> None:
         self._user_id: int | None = None
         self._token: str | None = None
-        self._session_path: Path = session_path or _DEFAULT_SESSION_PATH
+        self._session_path: Path = session_path or _default_session_path()
         # Cache of nutrient definitions (id -> {name, unit, category}).
         # Definitions are stable for an account, so fetch them once.
         self._nutrient_defs: dict[int, dict] | None = None
@@ -308,8 +320,11 @@ class CronometerClient:
         resp.raise_for_status()
         data = resp.json()
 
-        # Some endpoints return errors in the body
-        if isinstance(data, dict) and data.get("result") == "FAILURE":
+        # Some endpoints return errors in the body. Cronometer is inconsistent
+        # about the literal used for a failed/expired-session response --
+        # some endpoints (e.g. add_serving) send "FAILURE", others (e.g.
+        # get_diary) send "FAIL" -- so both must trigger the re-auth retry.
+        if isinstance(data, dict) and data.get("result") in ("FAILURE", "FAIL"):
             if not _retried:
                 logger.warning("Cronometer request failed, re-authenticating: %s", data)
                 self._token = None
