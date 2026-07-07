@@ -4,13 +4,39 @@ import json
 import logging
 import os
 from datetime import date, timedelta
+from urllib.parse import urlparse
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from .client import CronometerClient
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _transport_security_for_base_url() -> TransportSecuritySettings | None:
+    """Allow the public Host header this deployment is actually served on.
+
+    FastMCP auto-enables DNS-rebinding protection restricted to
+    localhost/127.0.0.1 whenever it's constructed without an explicit
+    `host=` (its default). This process is served remotely behind a
+    reverse proxy/tunnel (MCP_BASE_URL), so that default would reject
+    every real request's Host header. Derive the allowed host from
+    MCP_BASE_URL instead so each deployment (this account, or another
+    account's separate service) only trusts its own public hostname.
+    """
+    base_url = os.getenv("MCP_BASE_URL", "")
+    hostname = urlparse(base_url).hostname if base_url else None
+    if not hostname:
+        return None
+    scheme = urlparse(base_url).scheme or "https"
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[hostname, f"{hostname}:*"],
+        allowed_origins=[f"{scheme}://{hostname}", f"{scheme}://{hostname}:*"],
+    )
+
 
 mcp = FastMCP(
     "cronometer",
@@ -22,6 +48,7 @@ mcp = FastMCP(
         "and serving sizes, add_food_entry to log meals, and get_food_log to "
         "review what was eaten."
     ),
+    transport_security=_transport_security_for_base_url(),
 )
 
 _client: CronometerClient | None = None
