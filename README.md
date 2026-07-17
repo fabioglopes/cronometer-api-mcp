@@ -100,7 +100,8 @@ export CRONOMETER_PASSWORD="your-password"
 | Tool | Description |
 |------|-------------|
 | `add_food_entry` | Log a food serving to the diary |
-| `remove_food_entry` | Remove one or more diary entries |
+| `add_exercise` | Log a free-form exercise (calorie burn) to the diary |
+| `remove_food_entry` | Remove one or more diary entries (food or exercise) |
 | `add_custom_food` | Create a custom food with specified nutrition |
 | `copy_day` | Copy all entries from the previous day |
 | `mark_day_complete` | Mark a diary day as complete or incomplete |
@@ -187,7 +188,7 @@ This server communicates with `mobile.cronometer.com` -- the same REST API used 
 The API uses two protocols:
 
 - **v2 (`POST /api/v2/*`)** -- JSON-body auth, used for most operations (food search, diary read/write, nutrition, fasting, macros)
-- **v3 (`DELETE /api/v3/user/{id}/*`)** -- Header-based auth (`x-crono-session`), used for diary entry deletion
+- **v3 (`POST`/`DELETE /api/v3/user/{id}/diary-entries`)** -- Header-based auth (`x-crono-session`), used for adding exercise entries and deleting diary entries
 
 ## Python API
 

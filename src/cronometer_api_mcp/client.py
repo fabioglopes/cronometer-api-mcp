@@ -591,6 +591,73 @@ class CronometerClient:
         return data
 
     # ------------------------------------------------------------------
+    # Diary: add exercise
+    # ------------------------------------------------------------------
+
+    def add_exercise(
+        self,
+        name: str,
+        minutes: float,
+        calories: float,
+        day: date | None = None,
+    ) -> dict:
+        """Log a free-form exercise entry to the diary.
+
+        Creates a custom, named exercise with an explicit calorie burn -- the
+        same shape Garmin's imported activities use (activitySpecId 0, no
+        exercise-database lookup required). Use this to record workouts
+        yourself when Cronometer's Garmin exercise sync is turned off.
+
+        Uses: POST /api/v3/user/{userId}/diary-entries
+
+        Args:
+            name: Exercise name shown in the diary (e.g. "Indoor cycling").
+            minutes: Duration in minutes.
+            calories: Calories burned, as a positive number. Stored negatively
+                      (a burn reduces net intake), matching Cronometer's model.
+            day: Date to log to. Defaults to today.
+
+        Returns the server-assigned entry dict (includes exerciseId).
+        """
+        entry = {
+            "type": "Exercise",
+            "name": name,
+            "exerciseId": None,   # entry id -- server assigns
+            "activitySpecId": 0,  # 0 = free-form/custom exercise
+            "activityId": 0,
+            "minutes": minutes,
+            "calories": -abs(calories),
+            "calorieOverride": True,
+            "weight": 0,
+            "source": None,
+            "userId": self._user_id,
+            "day": self._format_day(day),
+            "order": 0,
+        }
+
+        resp = self._request_v3(
+            "POST", "/diary-entries", json_body={"diaryEntries": [entry]}
+        )
+        if resp.status_code not in (200, 201):
+            raise CronometerError(
+                f"add_exercise failed with status {resp.status_code}: "
+                f"{resp.text[:300]}"
+            )
+
+        # v3 returns [{"entry": {...}}]; unwrap to the created entry.
+        body = resp.json()
+        created = body[0].get("entry", {}) if isinstance(body, list) and body else {}
+        logger.info(
+            "Logged exercise: %r, %.1f min, %d kcal, day=%s (exercise_id=%s)",
+            name,
+            minutes,
+            -abs(calories),
+            self._format_day(day),
+            created.get("id"),
+        )
+        return created
+
+    # ------------------------------------------------------------------
     # Diary: get diary entries
     # ------------------------------------------------------------------
 
@@ -614,16 +681,22 @@ class CronometerClient:
     # Diary: delete entries
     # ------------------------------------------------------------------
 
-    def delete_entries(self, entry_ids: list[str], day: date | None = None) -> dict:
-        """Remove diary entries by their serving IDs.
+    # Each diary entry type stores its own id under a different key.
+    _ENTRY_ID_KEYS = ("servingId", "exerciseId", "biometricId")
 
-        Fetches the diary for the given day, matches entries by servingId,
-        and sends the full serving objects to the v3 DELETE endpoint.
+    def delete_entries(self, entry_ids: list[str], day: date | None = None) -> dict:
+        """Remove diary entries by their entry IDs.
+
+        Fetches the diary for the given day and matches entries by their id
+        (servingId for food, exerciseId for exercise, biometricId for
+        biometrics). Food deletes send the full serving object; exercise and
+        biometric deletes send the minimal {id, type} shape -- their full
+        objects fail to deserialize on the v3 endpoint.
 
         Uses: DELETE /api/v3/user/{userId}/diary-entries
 
         Args:
-            entry_ids: List of serving IDs to delete (as strings).
+            entry_ids: List of entry IDs to delete (as strings).
             day: The day the entries belong to. Defaults to today.
 
         Returns dict with removed IDs and count.
@@ -634,9 +707,19 @@ class CronometerClient:
 
         id_set = set(str(eid) for eid in entry_ids)
         to_delete = []
+        removed_ids = []
         for entry in diary_entries:
-            if str(entry.get("servingId")) in id_set:
+            entry_id = next(
+                (entry[k] for k in self._ENTRY_ID_KEYS if entry.get(k) is not None),
+                None,
+            )
+            if entry_id is None or str(entry_id) not in id_set:
+                continue
+            if entry.get("type") == "Serving":
                 to_delete.append(entry)
+            else:
+                to_delete.append({"id": entry_id, "type": entry.get("type")})
+            removed_ids.append(str(entry_id))
 
         if not to_delete:
             logger.warning(
@@ -652,7 +735,6 @@ class CronometerClient:
         )
 
         if resp.status_code == 204:
-            removed_ids = [str(e["servingId"]) for e in to_delete]
             logger.info(
                 "Deleted %d entries for %s: %s",
                 len(removed_ids),

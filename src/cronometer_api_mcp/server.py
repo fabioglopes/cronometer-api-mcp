@@ -217,6 +217,52 @@ def add_food_entry(
 @mcp.tool(
     annotations={
         "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": True,
+    }
+)
+def add_exercise(
+    name: str,
+    minutes: float,
+    calories: float,
+    date: str | None = None,
+) -> str:
+    """Add an exercise (calorie burn) to the Cronometer diary.
+
+    Logs a free-form named exercise with an explicit calorie burn -- no
+    exercise-database lookup needed. Useful for recording workouts yourself
+    when Cronometer's Garmin exercise sync is turned off, so the erroneous
+    "Daily Activity (Garmin)" resting-calorie entry never gets imported.
+
+    Args:
+        name: Exercise name shown in the diary (e.g. "Indoor cycling").
+        minutes: Duration in minutes.
+        calories: Calories burned, as a positive number (stored as a burn).
+        date: Date to log as YYYY-MM-DD (defaults to today).
+    """
+    try:
+        client = _get_client()
+        day = _parse_date(date)
+        result = client.add_exercise(
+            name=name,
+            minutes=minutes,
+            calories=calories,
+            day=day,
+        )
+        return _ok(
+            {
+                "entry": result,
+                "note": "Use the exerciseId to remove this entry with remove_food_entry.",
+            }
+        )
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool(
+    annotations={
+        "readOnlyHint": False,
         "destructiveHint": True,
         "idempotentHint": True,
         "openWorldHint": True,
@@ -226,12 +272,14 @@ def remove_food_entry(
     entry_ids: list[str],
     date: str | None = None,
 ) -> str:
-    """Remove one or more food entries from the Cronometer diary.
+    """Remove one or more entries from the Cronometer diary.
 
-    Use get_food_log to find entry IDs.
+    Works for food entries (by servingId) and exercise entries added with
+    add_exercise (by exerciseId). Use get_food_log to find food entry IDs;
+    add_exercise returns the exerciseId of an entry it creates.
 
     Args:
-        entry_ids: List of serving/entry IDs to remove.
+        entry_ids: List of entry IDs to remove (servingId or exerciseId).
         date: Date the entries belong to as YYYY-MM-DD (defaults to today).
     """
     try:
