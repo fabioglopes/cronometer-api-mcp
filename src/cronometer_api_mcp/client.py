@@ -600,6 +600,8 @@ class CronometerClient:
         minutes: float,
         calories: float,
         day: date | None = None,
+        source: str | None = None,
+        external_id: str | None = None,
     ) -> dict:
         """Log a free-form exercise entry to the diary.
 
@@ -616,6 +618,10 @@ class CronometerClient:
             calories: Calories burned, as a positive number. Stored negatively
                       (a burn reduces net intake), matching Cronometer's model.
             day: Date to log to. Defaults to today.
+            source: Optional origin label stored on the entry (e.g. "Garmin").
+            external_id: Optional stable id from the source system (e.g. a
+                         Garmin activityId). This is the same key Cronometer's
+                         native Garmin import uses, so a sync can dedup on it.
 
         Returns the server-assigned entry dict (includes exerciseId).
         """
@@ -629,7 +635,8 @@ class CronometerClient:
             "calories": -abs(calories),
             "calorieOverride": True,
             "weight": 0,
-            "source": None,
+            "source": source,
+            "externalId": external_id,
             "userId": self._user_id,
             "day": self._format_day(day),
             "order": 0,
